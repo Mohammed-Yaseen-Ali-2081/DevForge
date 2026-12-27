@@ -1,0 +1,363 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ORG_OWNER
+  MANAGER
+  PROJECT_MANAGER
+  TEAM_LEAD
+  DEVELOPER
+  INTERN
+  STUDENT
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum StageStatus {
+  UPCOMING
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  BLOCKED
+  DONE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IdeaStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  CONVERTED
+}
+
+enum DocumentType {
+  REQUIREMENT
+  ARCHITECTURE
+  ADR
+  GUIDE
+  MEETING_NOTE
+  GENERAL
+}
+
+enum ReleaseStatus {
+  PLANNED
+  READY
+  RELEASED
+}
+
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users             User[]
+  teams             Team[]
+  workflowTemplates WorkflowTemplate[]
+  projects          Project[]
+  ideas             Idea[]
+  documents         Document[]
+  activities        ActivityLog[]
+}
+
+model User {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  role           Role     @default(DEVELOPER)
+  title          String?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  teamMemberships  TeamMember[]
+  ledTeams         Team[]        @relation("TeamLead")
+  managedProjects  Project[]     @relation("ProjectManager")
+  assignedTasks    Task[]        @relation("TaskAssignee")
+  createdTasks     Task[]        @relation("TaskCreator")
+  submittedIdeas   Idea[]        @relation("IdeaAuthor")
+  reviewedIdeas    Idea[]        @relation("IdeaReviewer")
+  authoredDocs     Document[]    @relation("DocumentAuthor")
+  messages         Message[]
+  organizedMeets   Meeting[]     @relation("MeetingOrganizer")
+  activities       ActivityLog[]
+
+  @@index([organizationId])
+}
+
+model Team {
+  id             String       @id @default(cuid())
+  name           String
+  description    String?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leadId         String?
+  lead           User?        @relation("TeamLead", fields: [leadId], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  members  TeamMember[]
+  projects Project[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model TeamMember {
+  id        String   @id @default(cuid())
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt  DateTime @default(now())
+
+  @@unique([teamId, userId])
+  @@index([userId])
+}
+
+model WorkflowTemplate {
+  id             String       @id @default(cuid())
+  name           String
+  category       String       @default("CUSTOM") // STUDENT, STARTUP, ENTERPRISE, CUSTOM
+  description    String?
+  isSystem       Boolean      @default(false)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  stages   WorkflowStageTemplate[]
+  projects Project[]
+
+  @@index([organizationId])
+}
+
+model WorkflowStageTemplate {
+  id           String           @id @default(cuid())
+  templateId   String
+  template     WorkflowTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  order        Int
+  name         String
+  description  String
+  guidance     String
+  checklist    String[]         @default([])
+  requiresGate Boolean          @default(false)
+
+  @@unique([templateId, order])
+  @@index([templateId])
+}
+
+model Project {
+  id                 String            @id @default(cuid())
+  name               String
+  key                String
+  description        String?
+  status             ProjectStatus     @default(ACTIVE)
+  deadline           DateTime?
+  organizationId     String
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teamId             String?
+  team               Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  managerId          String?
+  manager            User?             @relation("ProjectManager", fields: [managerId], references: [id], onDelete: SetNull)
+  workflowTemplateId String?
+  workflowTemplate   WorkflowTemplate? @relation(fields: [workflowTemplateId], references: [id], onDelete: SetNull)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  stages      ProjectStage[]
+  tasks       Task[]
+  documents   Document[]
+  releases    Release[]
+  meetings    Meeting[]
+  messages    Message[]
+  activities  ActivityLog[]
+  sourceIdea  Idea?
+
+  @@unique([organizationId, key])
+  @@index([organizationId])
+}
+
+model ProjectStage {
+  id             String      @id @default(cuid())
+  projectId      String
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  order          Int
+  name           String
+  description    String
+  guidance       String
+  checklist      String[]    @default([])
+  completedItems String[]    @default([])
+  status         StageStatus @default(UPCOMING)
+  notes          String?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  tasks Task[]
+
+  @@unique([projectId, order])
+  @@index([projectId])
+}
+
+model Task {
+  id          String        @id @default(cuid())
+  title       String
+  description String?
+  status      TaskStatus    @default(TODO)
+  priority    Priority      @default(MEDIUM)
+  dueDate     DateTime?
+  blockerNote String?
+  projectId   String
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stageId     String?
+  stage       ProjectStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
+  assigneeId  String?
+  assignee    User?         @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdById String?
+  createdBy   User?         @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  completedAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([projectId])
+  @@index([assigneeId])
+  @@index([dueDate])
+}
+
+model Idea {
+  id                 String       @id @default(cuid())
+  title              String
+  problemStatement   String
+  proposedSolution   String
+  status             IdeaStatus   @default(SUBMITTED)
+  reviewNote         String?
+  organizationId     String
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  authorId           String
+  author             User         @relation("IdeaAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  reviewedById       String?
+  reviewedBy         User?        @relation("IdeaReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  convertedProjectId String?      @unique
+  convertedProject   Project?     @relation(fields: [convertedProjectId], references: [id], onDelete: SetNull)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@index([organizationId])
+}
+
+model Document {
+  id             String       @id @default(cuid())
+  title          String
+  type           DocumentType @default(GENERAL)
+  content        String
+  fileName       String?
+  filePath       String?
+  mimeType       String?
+  fileSize       Int?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String?
+  project        Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  authorId       String?
+  author         User?        @relation("DocumentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([projectId])
+}
+
+model Release {
+  id          String        @id @default(cuid())
+  version     String
+  title       String
+  notes       String
+  status      ReleaseStatus @default(PLANNED)
+  targetDate  DateTime?
+  releasedAt  DateTime?
+  projectId   String
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([projectId, version])
+  @@index([projectId])
+}
+
+model Meeting {
+  id          String   @id @default(cuid())
+  title       String
+  agenda      String
+  notes       String?
+  scheduledAt DateTime
+  durationMin Int      @default(30)
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  organizerId String?
+  organizer   User?    @relation("MeetingOrganizer", fields: [organizerId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([projectId])
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  content   String
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([projectId])
+}
+
+model ActivityLog {
+  id             String       @id @default(cuid())
+  action         String
+  entityType     String
+  entityId       String?
+  summary        String
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String?
+  project        Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actorId        String?
+  actor          User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([projectId])
+}
