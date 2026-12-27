@@ -39,7 +39,7 @@ function ForgePath() {
   ]
 
   return (
-    <section className="relative overflow-hidden bg-slate-950 px-6 py-28">
+    <section id="how-it-works" className="relative overflow-hidden bg-slate-950 px-6 py-28 scroll-mt-16">
       {/* Background glow */}
       <div className="pointer-events-none absolute left-1/2 top-20 h-96 w-96 -translate-x-1/2 rounded-full bg-blue-600/10 blur-3xl" />
 

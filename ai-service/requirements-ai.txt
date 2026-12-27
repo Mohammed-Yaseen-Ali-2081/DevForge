@@ -1,0 +1,4 @@
+# Optional dependencies for full Groq + LangChain + ChromaDB vector store mode
+langchain>=0.3.0
+langchain-groq>=0.2.0
+chromadb>=0.5.0
